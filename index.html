@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zenith Observer - Fw 187 Falke</title>
+    <style>
+        html, body {
+            margin: 0; padding: 0;
+            width: 100%; height: 100%;
+            overflow: hidden;
+            background: #050b18;
+            font-family: 'Courier New', Courier, monospace;
+        }
+
+        #sky {
+            position: fixed; inset: 0;
+            perspective: 2000px;
+            z-index: 1;
+        }
+
+        #stars-container { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+        .star { position: absolute; background: white; border-radius: 50%; will-change: opacity; }
+
+        #fs-toggle {
+            position: fixed; top: 20px; right: 20px; z-index: 100;
+            background: rgba(255, 255, 255, 0.15); border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 8px; width: 44px; height: 44px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; backdrop-filter: blur(5px);
+        }
+        #fs-toggle svg { fill: white; width: 24px; height: 24px; }
+
+        #data-panel {
+            position: fixed; top: 20px; left: 20px; z-index: 1000;
+            background: rgba(0, 0, 0, 0.7); color: #00ff41;
+            padding: 15px; border-radius: 5px; border: 1px solid #00ff41;
+            font-size: 13px; pointer-events: none; display: none;
+            min-width: 150px; box-shadow: 0 0 15px rgba(0, 255, 65, 0.2);
+        }
+
+        /* ---- Aircraft Styling ---- */
+        .plane-container {
+            position: absolute; width: 25px; height: 25px;
+            z-index: 5; will-change: transform;
+        }
+        .silhouette {
+            fill: #000000; stroke: #000000; stroke-width: 0.8px;
+            width: 100%; height: 100%; filter: blur(0.4px);
+        }
+
+        /* ---- Bird Styling ---- */
+        .bird-container {
+            position: absolute; width: 12px; height: 12px;
+            z-index: 15; will-change: transform; pointer-events: none;
+        }
+        @keyframes flap {
+            0%, 100% { transform: scaleY(0.7); }
+            50% { transform: scaleY(1.3); }
+        }
+        .bird-silhouette {
+            fill: #0a0a0a; width: 100%; height: 100%;
+            animation: flap 0.2s infinite ease-in-out; 
+        }
+
+        /* ---- Environment ---- */
+        .cloud {
+            position: absolute; background: white; border-radius: 50%;
+            pointer-events: none; will-change: transform, opacity;
+        }
+        .cloud.high { filter: blur(80px); z-index: 3; }
+        .cloud.low { filter: blur(40px); z-index: 10; }
+
+        #hint {
+            position: fixed; bottom: 110px; left: 10px;
+            color: rgba(255,255,255,0.3); font-size: 10px;
+            z-index: 100; pointer-events: none;
+        }
+
+        /* ---- Bottom Plane Check Panel ---- */
+        #plane-check-panel {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 200;
+            padding: 12px 14px 14px;
+            background: linear-gradient(to top, rgba(0,0,0,0.88), rgba(0,0,0,0.68));
+            border-top: 1px solid rgba(255,255,255,0.18);
+            backdrop-filter: blur(8px);
+        }
+
+        #plane-check-title {
+            color: rgba(255,255,255,0.75);
+            font-size: 11px;
+            letter-spacing: 1px;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+        }
+
+        #plane-buttons {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+            gap: 8px;
+        }
+
+        .plane-check-btn {
+            appearance: none;
+            border: 1px solid rgba(255,255,255,0.18);
+            background: rgba(255,255,255,0.08);
+            color: rgba(255,255,255,0.9);
+            border-radius: 8px;
+            padding: 8px 10px 10px;
+            font-family: inherit;
+            font-size: 11px;
+            cursor: pointer;
+            transition: background 0.2s ease, border-color 0.2s ease, transform 0.12s ease, box-shadow 0.2s ease;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            min-height: 84px;
+            text-align: center;
+        }
+
+        .plane-check-btn:hover {
+            background: rgba(255,255,255,0.14);
+        }
+
+        .plane-check-btn:active {
+            transform: scale(0.98);
+        }
+
+        .plane-check-btn.success {
+            background: rgba(0, 200, 80, 0.28);
+            border-color: rgba(80, 255, 140, 0.8);
+            color: #d8ffe6;
+            box-shadow: 0 0 18px rgba(80, 255, 140, 0.25);
+        }
+
+        .plane-check-btn.fail {
+            background: rgba(220, 40, 40, 0.28);
+            border-color: rgba(255, 100, 100, 0.85);
+            color: #ffe1e1;
+            box-shadow: 0 0 18px rgba(255, 80, 80, 0.22);
+        }
+
+        .plane-btn-icon {
+            width: 46px;
+            height: 30px;
+            display: block;
+            opacity: 0.95;
+            pointer-events: none;
+        }
+
+        .plane-btn-icon svg {
+            width: 100%;
+            height: 100%;
+            overflow: visible;
+        }
+
+        .plane-btn-icon path {
+            fill: rgba(255,255,255,0.92);
+            stroke: rgba(255,255,255,0.92);
+            stroke-width: 0.6;
+            vector-effect: non-scaling-stroke;
+        }
+
+        .plane-btn-label {
+            line-height: 1.15;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+<div id="sky"></div>
+<div id="stars-container"></div>
+
+<div id="data-panel">
+    <div style="border-bottom: 1px solid #00ff41; padding-bottom: 5px; margin-bottom: 10px; font-weight: bold;">ACTIVE TARGETS (MECH)</div>
+    <div id="plane-list"></div>
+</div>
+
+<div id="hint">[N] SPAWN | [1] SQUADRON | [I] DATA PANEL</div>
+
+<div id="plane-check-panel">
+    <div id="plane-check-title"></div>
+    <div id="plane-buttons"></div>
+</div>
+
+<button id="fs-toggle" title="Toggle Fullscreen">
+    <svg id="fs-icon" viewBox="0 0 24 24">
+        <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/>
+    </svg>
+</button>
+
+<script>
+    const sky = document.getElementById('sky');
+    const starContainer = document.getElementById('stars-container');
+    const dataPanel = document.getElementById('data-panel');
+    const planeList = document.getElementById('plane-list');
+    const fsToggle = document.getElementById('fs-toggle');
+    const fsIcon = document.getElementById('fs-icon');
+    const planeButtonsWrap = document.getElementById('plane-buttons');
+
+    let screenW = window.innerWidth;
+    let screenH = window.innerHeight;
+
+    const MODELS = [
+        { 
+            name: "Spitfire Mk.IX", 
+            path: "M258.637 61.0921C248.237 59.4921 205.97 60.4254 186.137 61.0921L187.137 28.5921C184.97 22.5921 179.937 9.19206 177.137 3.59206C174.337 -2.00794 171.637 1.25872 170.637 3.59206C167.47 11.0921 161.037 26.4921 160.637 28.0921L160.137 57.5921C160.304 58.9254 160.437 61.4921 159.637 61.0921C157.637 59.8921 120.804 61.5921 102.637 62.5921C82.6368 64.0921 37.5368 68.692 17.1368 75.092C-3.26316 81.4921 -0.696507 91.7587 3.13684 96.092C5.30349 98.592 12.5368 105.192 24.1368 111.592C35.7368 117.992 89.9702 131.259 115.637 137.092C123.804 137.259 142.637 137.992 152.637 139.592C162.637 141.192 165.137 165.592 165.137 177.592C166.637 198.259 169.337 239.492 168.137 239.092C166.937 238.692 153.304 241.592 146.637 243.092C138.304 246.425 122.337 254.892 125.137 262.092C128.637 271.092 139.137 271.592 143.137 273.592C147.137 275.592 165.137 276.092 166.637 275.592C167.837 275.192 170.137 269.425 171.137 266.592L178.637 266.592C179.304 269.425 181.337 275.092 184.137 275.092C191.737 276.692 209.637 271.759 217.637 269.092C219.97 267.759 224.337 264.092 223.137 260.092C221.637 255.092 222.137 253.592 212.137 246.592C204.137 240.992 186.47 239.259 178.637 239.092L182.137 172.092C183.47 161.259 187.737 139.592 194.137 139.592C235.737 141.192 295.137 120.592 319.637 110.092L346.137 92.5921L348.137 83.5921L334.137 71.0921C313.304 68.4254 269.037 62.6921 258.637 61.0921Z", 
+            viewBox: "0 0 350 350", speed: 0.0012, scale: 1.6 
+        },
+        { 
+            name: "Bv. 141", 
+            path: "M69.604 36.3007H80.604L82.604 80.8007C77.604 82.3007 79.604 93.3007 83.604 93.3007C83.7707 96.4673 84.304 102.901 85.104 103.301C85.904 103.701 86.4373 96.4673 86.604 92.8007H105.604C109.604 90.8007 107.271 86.634 105.604 84.8007C101.937 83.9673 93.004 82.0007 86.604 80.8007C87.404 76.8007 89.2707 49.4673 90.104 36.3007L128.604 35.8007C134.771 35.9673 147.504 34.4007 149.104 26.8007C150.704 19.2007 136.104 17.9673 128.604 18.3007H90.104V5.30066C86.104 -4.29934 82.104 1.30066 80.604 5.30066V18.3007H69.604V10.3007C66.0039 2.30066 62.7706 6.96733 61.604 10.3007V18.3007H27.104C18.104 18.3007 1.70395 18.4007 0.10395 26.8007C-1.49605 35.2007 15.7706 36.634 24.604 36.3007H61.604V42.8007C64.404 49.6007 67.4373 45.634 68.604 42.8007L69.604 36.3007Z", 
+            viewBox: "0 0 150 104", speed: 0.0006, scale: 2.2 
+        },
+        { 
+            name: "Fw. 189", 
+            path: "M78.8035 104.109H54.3035C53.9702 106.609 53.1035 110.909 52.3035 108.109C51.5035 105.309 49.9701 63.609 49.3035 43.109C36.8035 43.4424 11.2035 43.909 8.80354 43.109C-3.99646 36.309 0.803541 31.609 4.80354 30.109L51.3035 23.609V5.60905C51.8035 3.60907 53.3035 1.60905 54.3035 0.609053C55.1035 -0.190947 56.6369 3.60905 57.3035 5.60905V24.1091H71.8035V17.1091C71.8035 12.7091 76.4702 10.9424 78.8035 10.6091C81.1369 10.9424 85.8035 12.7091 85.8035 17.1091V24.1091H100.304V5.60905C100.97 3.60905 102.504 -0.190947 103.304 0.609053C104.304 1.60905 105.804 3.60907 106.304 5.60905V23.609L152.804 30.109C156.804 31.609 161.604 36.309 148.804 43.109C146.404 43.909 120.804 43.4424 108.304 43.109C107.637 63.609 106.104 105.309 105.304 108.109C104.504 110.909 103.637 106.609 103.304 104.109H78.8035ZM78.8035 104.109V94.109M78.8035 94.109H55.3035L57.3035 43.109H73.3035C74.3035 46.109 76.8035 51.909 78.8035 51.109C80.8035 51.909 83.3036 46.109 84.3036 43.109H100.304L102.304 94.109H78.8035Z", 
+            viewBox: "0 0 158 110", speed: 0.0008, scale: 2.1 
+        },
+        { 
+            name: "Ju. 87", 
+            path: "M64.3257 103.027L65.3257 108.027L66.3257 103.027H87.3257C87.8257 103.194 88.8257 102.727 88.8257 99.5273V97.0273C88.8257 95.8607 88.1257 93.6273 85.3257 94.0273H67.8257C68.8257 84.3607 70.7257 64.4273 70.3257 62.0273C70.3257 60.0273 125.826 46.0273 128.826 41.0273C131.226 37.0273 129.826 33.3607 128.826 32.0273C115.659 30.8607 88.0257 28.6273 82.8257 29.0273C82.3257 29.0273 80.3257 20.0273 77.8257 29.0273H70.3257V19.5273C71.4924 18.8607 73.1257 17.1273 70.3257 15.5273C69.9257 15.5273 69.8257 12.194 69.8257 10.5273C69.659 9.69401 68.9257 7.82734 67.3257 7.02734C66.8257 6.52734 67.8257 0.0273408 65.3257 0.527341C62.8257 0.0273408 63.8257 6.52734 63.3257 7.02734C61.7257 7.82734 60.9924 9.69401 60.8257 10.5273C60.8257 12.194 60.7257 15.5273 60.3257 15.5273C57.5256 17.1273 59.159 18.8607 60.3257 19.5273V29.0273H52.8257C50.3257 20.0273 48.3257 29.0273 47.8257 29.0273C42.6257 28.6273 14.9923 30.8607 1.82565 32.0273C0.825652 33.3607 -0.574348 37.0273 1.82565 41.0273C4.82565 46.0273 60.3257 60.0273 60.3257 62.0273C59.9257 64.4273 61.8257 84.3607 62.8257 94.0273H45.3257C42.5257 93.6273 41.8257 95.8607 41.8257 97.0273V99.5273C41.8257 102.727 42.8257 103.194 43.3257 103.027H64.3257Z", 
+            viewBox: "0 0 130 110", speed: 0.0009, scale: 2.0 
+        },
+        { 
+            name: "Fw. 187", 
+            path: "M70.9151 92.5676L71.9151 96.5676L72.915 92.5676H86.915C89.415 92.401 93.515 91.0676 89.915 87.0676C87.515 84.2676 79.2483 83.901 75.4149 84.0676H74.4149C75.5816 74.7343 77.8149 54.5677 77.4149 48.5677C77.4149 47.3677 116.082 42.7343 135.415 40.5677C140.915 38.7343 149.015 33.6677 137.415 28.0677C133.415 26.5677 101.915 24.5677 99.915 25.0677C98.315 25.4677 98.2484 13.5677 98.415 7.56766C96.915 2.23433 93.115 -5.23234 89.915 7.56766C88.715 11.9677 88.7484 19.7343 88.915 23.0677H77.4149V14.0677C76.5816 10.0677 74.315 2.36766 71.9151 3.56766C69.5151 2.36766 67.2485 10.0677 66.4151 14.0677V23.0677H54.915C55.0817 19.7343 55.115 11.9677 53.9151 7.56766C50.7151 -5.23234 46.9151 2.23433 45.415 7.56766C45.5817 13.5677 45.515 25.4677 43.915 25.0677C41.915 24.5677 10.415 26.5677 6.41514 28.0677C-5.18486 33.6677 2.91514 38.7343 8.41514 40.5677C27.7485 42.7343 66.4151 47.3677 66.4151 48.5677C66.0151 54.5677 68.2485 74.7343 69.4151 84.0676H68.4151C64.5818 83.901 56.3151 84.2676 53.9151 87.0676C50.3151 91.0676 54.4151 92.401 56.9151 92.5676H70.9151Z", 
+            viewBox: "0 0 150 100", speed: 0.0014, scale: 2.3 
+        }
+    ];
+
+    // --- Star Gen ---
+    const stars = [];
+    function createStars() {
+        for (let i = 0; i < 150; i++) {
+            const star = document.createElement('div');
+            star.className = 'star';
+            const size = Math.random() * 2;
+            star.style.width = size + 'px';
+            star.style.height = size + 'px';
+            star.style.left = Math.random() * 100 + '%';
+            star.style.top = Math.random() * 100 + '%';
+            starContainer.appendChild(star);
+            stars.push({
+                el: star,
+                phase: Math.random() * Math.PI * 2,
+                speed: 0.02 + Math.random() * 0.05
+            });
+        }
+    }
+
+    // --- Environment logic ---
+    let cycleTime = 0;
+    const cycleDuration = 30000;
+
+    function updateAtmosphere(deltaTime) {
+        cycleTime = (cycleTime + deltaTime) % cycleDuration;
+        const progress = cycleTime / cycleDuration;
+        const intensity = (Math.sin(progress * Math.PI * 2 - Math.PI / 2) + 1) / 2;
+        const dayColor = { r: 126, g: 182, b: 243 };
+        const nightColor = { r: 30, g: 60, b: 114 };
+        const r = Math.round(nightColor.r + (dayColor.r - nightColor.r) * intensity);
+        const g = Math.round(nightColor.g + (dayColor.g - nightColor.g) * intensity);
+        const b = Math.round(nightColor.b + (dayColor.b - nightColor.b) * intensity);
+
+        sky.style.background = `radial-gradient(circle at 50% 50%, rgb(${r},${g},${b}) 0%, rgb(${r-20},${g-20},${b-20}) 100%)`;
+
+        document.querySelectorAll('.cloud').forEach(c => c.style.opacity = 0.05 + (intensity * 0.25));
+        const starBaseOpacity = Math.max(0, 1 - (intensity * 1.5));
+        stars.forEach(s => {
+            s.phase += s.speed;
+            s.el.style.opacity = starBaseOpacity * (0.3 + ((Math.sin(s.phase) + 1) / 2) * 0.7);
+        });
+    }
+
+    function getEdgePos(side, pad) {
+        if (side === 0) return { x: Math.random() * screenW, y: -pad };
+        if (side === 1) return { x: screenW + pad, y: Math.random() * screenH };
+        if (side === 2) return { x: Math.random() * screenW, y: screenH + pad };
+        return { x: -pad, y: Math.random() * screenH };
+    }
+
+    // --- Entities ---
+    class Plane {
+        constructor(forcedModel = null) {
+            this.model = forcedModel || MODELS[Math.floor(Math.random() * MODELS.length)];
+            this.progress = 0;
+            this.speed = this.model.speed + (Math.random() * 0.0003);
+
+            const pad = 300;
+            const side = Math.floor(Math.random() * 4);
+            this.p0 = getEdgePos(side, pad);
+            this.p2 = getEdgePos((side + 2) % 4, pad);
+            this.p1 = {
+                x: (this.p0.x + this.p2.x) / 2 + (Math.random() - 0.5) * screenW * 0.3,
+                y: (this.p0.y + this.p2.y) / 2 + (Math.random() - 0.5) * screenH * 0.3
+            };
+
+            this.lastHeading = null;
+            this.currentRoll = 0;
+            this.x = this.p0.x;
+            this.y = this.p0.y;
+
+            this.container = document.createElement('div');
+            this.container.className = 'plane-container';
+            this.container.innerHTML = `<svg class="silhouette" viewBox="${this.model.viewBox}"><path d="${this.model.path}" fill-rule="evenodd" /></svg>`;
+            this.sprite = this.container.querySelector('.silhouette');
+            sky.appendChild(this.container);
+        }
+
+        isVisible() {
+            const margin = 40;
+            return this.x > -margin && this.x < screenW + margin && this.y > -margin && this.y < screenH + margin;
+        }
+
+        update() {
+            this.progress += this.speed;
+            if (this.progress >= 1) {
+                this.container.remove();
+                return false;
+            }
+
+            const t = this.progress;
+            const x = (1-t)**2 * this.p0.x + 2*(1-t)*t * this.p1.x + t**2 * this.p2.x;
+            const y = (1-t)**2 * this.p0.y + 2*(1-t)*t * this.p1.y + t**2 * this.p2.y;
+            const nx = (1-(t+0.005))**2 * this.p0.x + 2*(1-(t+0.005))*(t+0.005) * this.p1.x + (t+0.005)**2 * this.p2.x;
+            const ny = (1-(t+0.005))**2 * this.p0.y + 2*(1-(t+0.005))*(t+0.005) * this.p1.y + (t+0.005)**2 * this.p2.y;
+
+            this.x = x;
+            this.y = y;
+
+            const heading = (Math.atan2(ny - y, nx - x) * 180 / Math.PI) + 90;
+            if (this.lastHeading !== null) {
+                let diff = heading - this.lastHeading;
+                if (diff > 180) diff -= 360;
+                if (diff < -180) diff += 360;
+                const bankMult = (this.model.name === "Ju. 87") ? 60 : 45;
+                this.currentRoll += (diff * bankMult - this.currentRoll) * 0.05;
+            }
+            this.lastHeading = heading;
+
+            this.container.style.transform = `translate3d(${x}px, ${y}px, 0) rotate(${heading}deg) scale(${this.model.scale})`;
+            this.sprite.style.transform = `rotateX(${(t-0.5)*50}deg) rotateZ(${this.currentRoll}deg)`;
+            return true;
+        }
+    }
+
+    class Bird {
+        constructor(leader = null, offset = {x:0, y:0}) {
+            this.leader = leader;
+            this.offset = offset;
+            this.progress = 0;
+            this.wobblePhase = Math.random() * Math.PI * 2;
+            this.speed = leader ? 0.0015 : 0.0008 + Math.random() * 0.0004;
+
+            if (!leader) {
+                const pad = 100;
+                const side = Math.floor(Math.random() * 4);
+                this.p0 = getEdgePos(side, pad);
+                this.p2 = getEdgePos((side + 2) % 4, pad);
+                this.p1 = {
+                    x: (this.p0.x+this.p2.x)/2 + (Math.random()-0.5)*screenW*0.5,
+                    y: (this.p0.y+this.p2.y)/2 + (Math.random()-0.5)*screenH*0.5
+                };
+            }
+
+            this.container = document.createElement('div');
+            this.container.className = 'bird-container';
+            this.container.innerHTML = `<svg class="bird-silhouette" viewBox="0 0 24 24"><path d="M12 2 C 6 10, 0 18, 12 22 C 24 18, 18 10, 12 2 Z" /></svg>`;
+            sky.appendChild(this.container);
+        }
+
+        update(timestamp) {
+            this.progress += this.speed;
+            if (this.progress >= 1) {
+                this.container.remove();
+                return false;
+            }
+
+            const t = this.progress;
+            const p0 = this.leader ? this.leader.p0 : this.p0;
+            const p1 = this.leader ? this.leader.p1 : this.p1;
+            const p2 = this.leader ? this.leader.p2 : this.p2;
+
+            const x = (1-t)**2 * p0.x + 2*(1-t)*t * p1.x + t**2 * p2.x;
+            const y = (1-t)**2 * p0.y + 2*(1-t)*t * p1.y + t**2 * p2.y;
+            const wobbleX = Math.sin(timestamp / 200 + this.wobblePhase) * 5;
+            const wobbleY = Math.cos(timestamp / 300 + this.wobblePhase) * 5;
+
+            this.container.style.transform = `translate3d(${x + wobbleX + this.offset.x}px, ${y + wobbleY + this.offset.y}px, 0) scale(${0.18 + Math.sin(timestamp/500)*0.04})`;
+            return true;
+        }
+    }
+
+    class Flock {
+        constructor() {
+            this.birds = [];
+            this.leader = new Bird();
+            this.leader.container.remove();
+            const size = 12 + Math.floor(Math.random() * 12);
+            for(let i=0; i<size; i++) {
+                this.birds.push(new Bird(this.leader, {
+                    x: (Math.random()-0.5)*160,
+                    y: (Math.random()-0.5)*160
+                }));
+            }
+        }
+
+        update(ts) {
+            this.leader.progress += this.leader.speed;
+            this.birds = this.birds.filter(b => b.update(ts));
+            return this.birds.length > 0;
+        }
+    }
+
+    class Cloud {
+        constructor() {
+            this.type = Math.random() > 0.6 ? 'low' : 'high';
+            this.el = document.createElement('div');
+            this.el.className = `cloud ${this.type}`;
+            this.reset(true);
+            sky.appendChild(this.el);
+        }
+
+        reset(initial = false) {
+            const size = (this.type === 'low' ? 220 : 420) + Math.random() * 400;
+            this.x = initial ? Math.random() * screenW : screenW + 600;
+            this.y = Math.random() * screenH;
+            this.speed = this.type === 'low' ? 0.45 + Math.random() * 0.45 : 0.12 + Math.random() * 0.22;
+            this.el.style.width = size + 'px';
+            this.el.style.height = (size * 0.5) + 'px';
+        }
+
+        update() {
+            this.x -= this.speed;
+            if (this.x < -800) this.reset();
+            this.el.style.transform = `translate(${this.x}px, ${this.y}px)`;
+        }
+    }
+
+    // --- Controller ---
+    let planes = [];
+    let birds = [];
+    let flocks = [];
+    let clouds = Array.from({length: 12}, () => new Cloud());
+    let lastTime = 0;
+    let isPanelVisible = false;
+
+    const buttonResetTimers = new Map();
+    const planeButtons = new Map();
+
+    function buildPlaneButtons() {
+        planeButtonsWrap.innerHTML = '';
+        planeButtons.clear();
+
+        MODELS.forEach(model => {
+            const btn = document.createElement('button');
+            btn.className = 'plane-check-btn';
+            btn.setAttribute('type', 'button');
+
+            btn.innerHTML = `
+                <div class="plane-btn-icon">
+                    <svg viewBox="${model.viewBox}" aria-hidden="true">
+                        <path d="${model.path}" fill-rule="evenodd"></path>
+                    </svg>
+                </div>
+                <div class="plane-btn-label">${model.name}</div>
+            `;
+
+            btn.addEventListener('click', () => checkPlanePresence(model.name));
+            planeButtonsWrap.appendChild(btn);
+            planeButtons.set(model.name, btn);
+        });
+    }
+
+    function setButtonState(modelName, state) {
+        const btn = planeButtons.get(modelName);
+        if (!btn) return;
+
+        btn.classList.remove('success', 'fail');
+        if (state) btn.classList.add(state);
+
+        if (buttonResetTimers.has(modelName)) {
+            clearTimeout(buttonResetTimers.get(modelName));
+        }
+
+        if (state) {
+            const timer = setTimeout(() => {
+                btn.classList.remove('success', 'fail');
+                buttonResetTimers.delete(modelName);
+            }, 2500);
+            buttonResetTimers.set(modelName, timer);
+        }
+    }
+
+    function checkPlanePresence(modelName) {
+        const foundVisible = planes.some(p => p.model.name === modelName && p.isVisible());
+        setButtonState(modelName, foundVisible ? 'success' : 'fail');
+    }
+
+    window.addEventListener('keydown', (e) => {
+        const key = e.key.toLowerCase();
+        if (key === 'n') planes.push(new Plane());
+        if (key === 'i') {
+            isPanelVisible = !isPanelVisible;
+            dataPanel.style.display = isPanelVisible ? 'block' : 'none';
+        }
+        if (key === '1') MODELS.forEach(m => planes.push(new Plane(m)));
+    });
+
+    function updateDataPanel() {
+        if (!isPanelVisible) return;
+        const counts = {};
+        planes.forEach(p => counts[p.model.name] = (counts[p.model.name] || 0) + 1);
+        planeList.innerHTML = Object.entries(counts)
+            .map(([n, c]) => `<div>${n}${c > 1 ? ` x ${c}` : ''}</div>`)
+            .join('') || "SCANNING...";
+    }
+
+    createStars();
+    buildPlaneButtons();
+
+    fsToggle.addEventListener('click', () => {
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+        else document.exitFullscreen();
+    });
+
+    window.addEventListener('resize', () => {
+        screenW = window.innerWidth;
+        screenH = window.innerHeight;
+    });
+
+    function loop(ts) {
+        const dt = ts - lastTime || 0;
+        lastTime = ts;
+
+        updateAtmosphere(dt);
+        updateDataPanel();
+
+        if (Math.random() < 0.0055 && planes.length < 5) planes.push(new Plane());
+        if (Math.random() < 0.018 && birds.length < 12) birds.push(new Bird());
+        if (Math.random() < 0.0022 && flocks.length < 2) flocks.push(new Flock());
+
+        planes = planes.filter(p => p.update());
+        birds = birds.filter(b => b.update(ts));
+        flocks = flocks.filter(f => f.update(ts));
+        clouds.forEach(c => c.update());
+
+        requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+</script>
+</body>
+</html>
